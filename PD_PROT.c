@@ -120,6 +120,7 @@ void PD_PROT_HANDLE( void ) {
 		// 	PD_PHY_Stat.status = PD_WAIT_SOURCE_CAP;
 		// 	return;
 		case PD_DP_ATTENTION:
+		case PD_DP_ACTIVE:
 			response[0] = VDM_HDR(VDM_SVID_DP, VDM_CMDT_INIT, VDM_ATTENTION);
 			response[1] = DP_STATUS_CONNECTION_UFP_D | DP_STATUS_ENABLED |
                   DP_STATUS_PREFER_MULTI_FUNC | DP_STATUS_HPD_IRQ;
@@ -128,8 +129,6 @@ void PD_PROT_HANDLE( void ) {
 			SendVDM(3, 2, response);
 			PD_PHY_Stat.status = PD_DP_ACTIVE;
 			debug_printf("[snk] active, HPD: %d\n", (int)DP_GetHPD());
-			return;
-		case PD_DP_ACTIVE:
 			return;
 		default:
 			break;
@@ -183,7 +182,7 @@ void PD_PROT_HANDLE( void ) {
 
 				if (svid == VDM_SVID_DP && command == VDM_DISC_MODE) {
 					response[0] = VDM_HDR(svid, VDM_CMDT_ACK, command);
-					response[1] = DP_MODE_UFP_D_USB2_USB3;
+					response[1] = DP_MODE_UFP_D_USB2;
 					SendVDM(3, 2, response);
 					break;
 				}
@@ -217,10 +216,10 @@ void PD_PROT_HANDLE( void ) {
 					dp_pin_assignment = (UINT8)((data6 & DP_CONFIG_PIN_MASK) >> 8);
 					response[0] = VDM_HDR(svid, VDM_CMDT_ACK, command);
 
-					if (dp_pin_assignment & (DP_PIN_C | DP_PIN_D)) {
-						CH9445F_RequestMode(CH9445F_MODE_DP2, cc_flip);
-					} else if (dp_pin_assignment & (DP_PIN_A | DP_PIN_B)) {
+					if (dp_pin_assignment & (DP_PIN_A | DP_PIN_B)) {
 						CH9445F_RequestMode(CH9445F_MODE_DP4, cc_flip);
+					} else if (dp_pin_assignment & (DP_PIN_C | DP_PIN_D)) {
+						CH9445F_RequestMode(CH9445F_MODE_DP2, cc_flip);
 					} else {
 						response[0] = VDM_HDR(svid, VDM_CMDT_NAK, command);
 						SendVDM(3, 1, response);
@@ -251,172 +250,7 @@ void PD_PROT_HANDLE( void ) {
 	}
 }
 
-static bit IsVDMAck(UINT16 SVID, UINT8 Command) {
-    UINT32 vdm;
-    if (Header->Struct.MsgType != VDef) return 0;
-    if (Header->Struct.NDO < 1) return 0;
-    vdm = Swap32(Fixed->Data);
-    if (!(vdm & VDM_STRUCTURED)) return 0;
-    if ((UINT16)(vdm >> 16) != SVID) return 0;
-    if ((vdm & VDM_CMDT_MASK) != VDM_CMDT_ACK) return 0;
-    if ((vdm & VDM_CMD_MASK) != Command) return 0;
-    return 1;
-}
-
-static UINT8 DP_CMD() {
-    UINT32 vdm;
-    if (Header->Struct.MsgType != VDef) return -1;
-    if (Header->Struct.NDO < 2) return -1;
-    vdm = Swap32(Fixed->Data);
-    if (!(vdm & VDM_STRUCTURED)) return -1;
-    if ((UINT16)(vdm >> 16) != VDM_SVID_DP) return -1;
-    if ((vdm & VDM_CMDT_MASK) != VDM_CMDT_INIT) return -1;
-    return (UINT8)(vdm & VDM_CMD_MASK);
-}
-
-static xdata UINT8 selected_dp_pos;
-static xdata UINT8 selected_dp_pin;
-
-static UINT8 SelectDPPin(UINT32 mode_vdo) {
-    xdata UINT8 partner_pin;
-    xdata UINT8 common_pin;
-    partner_pin = (UINT8)((mode_vdo >> 8) & 0x3F);
-    common_pin = partner_pin & LOCAL_DP_PIN_MASK;
-    if (common_pin & (DP_PIN_A | DP_PIN_B)) {
-        return common_pin & (DP_PIN_A | DP_PIN_B);
-    }
-    if (common_pin & (DP_PIN_C | DP_PIN_D)) {
-        return common_pin & (DP_PIN_C | DP_PIN_D);
-    }
-    return 0;
-}
-
-
-	// 局部变量
-	xdata UINT8 pdo_pos;
-	xdata UINT16 ops_current, max_current;
-	xdata int i;
-	xdata UINT32 mode_vdo;
-
-	xdata UINT8 old_status;
-	xdata UINT8 old_ndo, old_msgtype;
 
 void PD_PROT_HANDLE_SRC() {
-
-
-	PD_PHY_Stat.MsgCnt = 0;
-	Header = PD_RX_BUF;
-	Fixed = &PD_RX_BUF[2];
-	old_ndo = Header->Struct.NDO;
-	old_msgtype = Header->Struct.MsgType;
-	old_status = PD_PHY_Stat.status;
-
-	switch (PD_PHY_Stat.status) {
-		case PD_DISCONNECTED: {
-			printf("error: status disconnected\n");
-		} break;
-		case PD_ATTACHED: {
-			/* 5 V / 3 A Fixed PDO */
-            SendDataMsg(SRCCap, 3, (0 << 28) | (100UL << 10) | 300);
-			PD_PHY_Stat.status = PD_WAIT_REQUEST;
-		} break;
-		case PD_WAIT_REQUEST: {
-			if (Header->Struct.MsgType == Request) {
-				data2 = Swap32(Fixed->Data);
-				pdo_pos = (UINT8)((data2 >> 28) & 0x07);
-				ops_current = (UINT16)((data2 >> 10) & 0x3FF);
-				max_current = (UINT16)(data2 & 0x3FF);
-				debug_printf("PDO: %u, OpsCurrent: %u mA, MaxCurrent: %u mA\n", (int)(pdo_pos), (int)(ops_current), (int)(max_current));
-				if (pdo_pos == 1 && ops_current <= max_current && max_current <= 3000) {
-					SendCtrlMsg(Accept, 1);
-					PD_PHY_Stat.status = PD_WAIT_ACCEPT;
-					break;
-				}
-			}
-			SendCtrlMsg(Reject, 1);
-			PD_PHY_Stat.status = PD_WAIT_REQUEST;
-		} break;
-		case PD_WAIT_ACCEPT: {
-			SendCtrlMsg(PS_RDY, 1);
-			PD_PHY_Stat.status = PD_WAIT_PS_RDY;
-		} break;
-		case PD_WAIT_PS_RDY: {
-			SendDataMsg(VDef, 3, VDM_HDR(VDM_SVID_STD, VDM_CMDT_INIT, VDM_DISC_ID));
-			PD_PHY_Stat.status = PD_DISCOVER_IDENTITY;
-		} break;
-		case PD_DISCOVER_IDENTITY: {
-			if (IsVDMAck(VDM_SVID_STD, VDM_DISC_ID)) {
-				SendDataMsg(VDef, 3, VDM_HDR(VDM_SVID_STD, VDM_CMDT_INIT, VDM_DISC_SVID));
-				PD_PHY_Stat.status = PD_DISCOVER_SVIDS;
-			} 
-		} break;
-		case PD_DISCOVER_SVIDS: {
-			if (IsVDMAck(VDM_SVID_STD, VDM_DISC_SVID)) {
-				SendDataMsg(VDef, 3, VDM_HDR(VDM_SVID_DP, VDM_CMDT_INIT, VDM_DISC_MODE));
-				PD_PHY_Stat.status = PD_DISCOVER_MODES;
-			} 
-		} break;
-		case PD_DISCOVER_MODES: {
-			if (IsVDMAck(VDM_SVID_DP, VDM_DISC_MODE)) {
-				selected_dp_pin = 0;
-				for (i = 0; i < Header->Struct.NDO - 1; i++) {
-					mode_vdo = Swap32((&Fixed->Data)[i+1]);
-					selected_dp_pin = SelectDPPin(mode_vdo);
-					debug_printf("mode %d: vdo=0x%08x, sel_pin=0x%02x\n", i + 1, (int)mode_vdo, (int)selected_dp_pin);
-					if (selected_dp_pin != 0) {
-						selected_dp_pos = i + 1;
-						break;
-					}
-				}
-				if (selected_dp_pin != 0) {
-					SendDataMsg(VDef, 3, VDM_HDR(VDM_SVID_DP, VDM_CMDT_INIT, VDM_ENTER_MODE) |
-						((UINT32)selected_dp_pos << 8) );
-				}
-				PD_PHY_Stat.status = PD_ENTER_DP_MODE;
-			} 
-		} break;
-		case PD_ENTER_DP_MODE: {
-			if (IsVDMAck(VDM_SVID_DP, VDM_ENTER_MODE)) {
-				response[0] = VDM_HDR(VDM_SVID_DP, VDM_CMDT_INIT, VDM_DP_STATUS);
-				response[1] = DP_STATUS_CONNECTION_DFP_D;
-				SendVDM(3, 2, response);
-				PD_PHY_Stat.status = PD_DP_STATUS;
-			}
-		} break;
-		case PD_DP_STATUS: {
-			if (IsVDMAck(VDM_SVID_DP, VDM_DP_STATUS)) {
-				data6 = Swap32((&Fixed->Data)[1]);
-				DP_SetHPD(data6 & DP_STATUS_HPD_HIGH);
-				response[0] = VDM_HDR(VDM_SVID_DP, VDM_CMDT_INIT, VDM_DP_CONFIG);
-				response[1] = DP_CONFIG_UFP_U_AS_UFP_D | DP_CONFIG_SIGNALING | ((UINT32)selected_dp_pin << 8);
-				SendVDM(3, 2, response);
-				PD_PHY_Stat.status = PD_DP_CONFIGURE;
-			} 
-		} break;
-		case PD_DP_CONFIGURE: {
-			if (IsVDMAck(VDM_SVID_DP, VDM_DP_CONFIG)) {
-				if (selected_dp_pin & (DP_PIN_C | DP_PIN_D)) {
-					CH9445F_RequestMode(CH9445F_MODE_DP2, cc_flip);
-				} else if (selected_dp_pin & (DP_PIN_A | DP_PIN_B)) {
-					CH9445F_RequestMode(CH9445F_MODE_DP4, cc_flip);
-				}
-				PD_PHY_Stat.status = PD_DP_ACTIVE;
-				debug_printf("[src] active\n");
-			} 
-		} break;
-		case PD_DP_ACTIVE: {
-			if (DP_CMD() == VDM_ATTENTION) {
-				data6 = Swap32((&Fixed->Data)[1]);
-				DP_SetHPD(data6 & DP_ATTN_HPD_STATE);
-				debug_printf("DP Attention: HPD=%u, IRQ=%u\n", (int)(data6 & DP_ATTN_HPD_STATE), (int)((data6 & DP_ATTN_HPD_IRQ) != 0));
-			}
-		} break;
-		default: {
-			debug_printf("error: unknown status %u\n", (int)PD_PHY_Stat.status);
-		} break;
-	}
-
-	// if (old_status != PD_PHY_Stat.status) {
-	debug_printf("[src] NDO: %d, msgtype: %x\n", (int)old_ndo, (int)old_msgtype);
-	debug_printf("[src] %u -> %u\n", (int)old_status, (int)PD_PHY_Stat.status);
+	printf("error: handle_src not implemented\n");
 }

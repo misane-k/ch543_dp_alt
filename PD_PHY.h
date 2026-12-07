@@ -88,11 +88,10 @@
 #define DP_CFG_PIN_D  	0x08
 
 
-#define DP_MODE_UFP_D_USB2_USB3 \
+#define DP_MODE_UFP_D_USB2 \
     (0x00000001UL | /* UFP_D */ \
      0x00000004UL | /* USB 2.0 signaling */ \
-     0x00000008UL | /* USB 3.0 signaling */ \
-     ((UINT32)(DP_PIN_C | DP_PIN_D) << 8))
+     ((UINT32)(DP_PIN_A | DP_PIN_B | DP_PIN_C | DP_PIN_D) << 8))
 
 #define DP_STATUS_CONNECTION_DFP_D  0x00000001UL
 #define DP_STATUS_CONNECTION_UFP_D  0x00000002UL

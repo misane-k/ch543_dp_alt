@@ -411,6 +411,16 @@
               <FileType>1</FileType>
               <FilePath>.\Timer.C</FilePath>
             </File>
+            <File>
+              <FileName>PWM.C</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\PWM.C</FilePath>
+            </File>
+            <File>
+              <FileName>USBAudio.C</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\USBAudio.C</FilePath>
+            </File>
           </Files>
         </Group>
       </Groups>

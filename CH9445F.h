@@ -14,7 +14,6 @@
 #define CH_SCL_VALUE    PIN_VALUE(CH_SCL_BANK, CH_SCL_PIN)
 #define CH_SDA_VALUE    PIN_VALUE(CH_SDA_BANK, CH_SDA_PIN)
 #define DP_HPD_VALUE    PIN_VALUE(DP_HPD_BANK, DP_HPD_PIN)
-#define POWER_EN_VALUE  PIN_VALUE(POWER_EN_BANK, POWER_EN_PIN)
 
 #define SET_HIGH(bank, pin, attr) (PIN_ATTR(bank, attr) |= PIN_MASK(bank, pin))
 #define SET_LOW(bank, pin, attr)  (PIN_ATTR(bank, attr) &= ~PIN_MASK(bank, pin))
@@ -22,6 +21,13 @@
 #define SET_PUSH_PULL(name)  SET_LOW(name##_BANK, name##_PIN, MOD_OC);  SET_HIGH(name##_BANK, name##_PIN, DIR_PU);
 #define SET_OPEN_DRAIN(name) SET_HIGH(name##_BANK, name##_PIN, MOD_OC); SET_LOW(name##_BANK, name##_PIN, DIR_PU);
 #define SET_INOUT(name)		 SET_HIGH(name##_BANK, name##_PIN, MOD_OC); SET_HIGH(name##_BANK, name##_PIN, DIR_PU);
+
+
+#define PI3DPX1203B_REG_CTRL    0x02
+#define PI3DPX1203B_REG_CH0     0x03
+#define PI3DPX1203B_REG_CH1     0x04
+#define PI3DPX1203B_REG_CH2     0x05
+#define PI3DPX1203B_REG_CH3     0x06
 
 
 #define CH9445F_REG_CVR         0x08
@@ -95,5 +101,12 @@ extern bit DP_GetHPD();
 extern void DP_SetHPD(UINT8 level);
 extern void SetPowerEn(UINT8 level);
 extern xdata UINT8 cc_flip;
+extern UINT8 I2C_WriteReg(UINT8 addr, UINT8 reg, UINT8 value);
+extern UINT8 I2C_ReadReg(UINT8 addr, UINT8 reg);
+extern UINT8 I2C_WriteRegs(UINT8 addr, UINT8 reg, UINT8 *values, UINT8 count);
+extern void I2C_ReadRegs(UINT8 addr, UINT8 reg, UINT8 *values, UINT8 count);
+extern UINT8 PI3DPX1203B_WriteAll(UINT8 *values);
+extern void PI3DPX1203B_ReadAll(UINT8 *values);
+extern void PI3DPX1203B_Init(void);
 
 #endif
